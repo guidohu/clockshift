@@ -34,6 +34,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.github.guidohu.clockshift.R
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.github.guidohu.clockshift.autotrack.BatteryAccess
 import com.github.guidohu.clockshift.autotrack.LocationAccess
 
 /** Whether the app may post notifications, plus a way to ask for it. */
@@ -98,6 +99,8 @@ class LocationPermission internal constructor(private val context: Context) {
         private set
     var locationEnabled by mutableStateOf(LocationAccess.isLocationEnabled(context))
         private set
+    var batteryUnrestricted by mutableStateOf(BatteryAccess.isUnrestricted(context))
+        private set
 
     internal var foregroundLauncher: (() -> Unit)? = null
     internal var backgroundLauncher: (() -> Unit)? = null
@@ -114,6 +117,7 @@ class LocationPermission internal constructor(private val context: Context) {
         foreground = LocationAccess.hasForeground(context)
         background = LocationAccess.hasBackground(context)
         locationEnabled = LocationAccess.isLocationEnabled(context)
+        batteryUnrestricted = BatteryAccess.isUnrestricted(context)
     }
 
     /** Asks for location while in use (after the disclosure), then runs [then] if it was granted. */

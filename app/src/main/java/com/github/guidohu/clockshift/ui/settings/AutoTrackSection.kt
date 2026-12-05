@@ -278,6 +278,15 @@ private fun PermissionNotices(mode: AutoTrackMode, permission: LocationPermissio
             action = stringResource(R.string.auto_location_turn_on),
             onAction = permission::openLocationSettings,
         )
+
+        // Not strictly required, so shown as advice rather than an error. There is no public intent for the
+        // app's battery page and asking to be exempted directly is restricted by Play policy: App info it is.
+        !permission.batteryUnrestricted -> Notice(
+            text = stringResource(R.string.auto_battery_optimized),
+            action = stringResource(R.string.auto_permission_settings),
+            onAction = permission::openAppSettings,
+            error = false,
+        )
     }
 }
 
@@ -288,10 +297,16 @@ private fun Notice(
     onAction: () -> Unit,
     secondary: String? = null,
     onSecondary: () -> Unit = {},
+    error: Boolean = true,
 ) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+    val colors = MaterialTheme.colorScheme
+    Card(colors = CardDefaults.cardColors(containerColor = if (error) colors.errorContainer else colors.secondaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (error) colors.onErrorContainer else colors.onSecondaryContainer,
+            )
             if (action != null || secondary != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (action != null) Button(onClick = onAction) { Text(action) }

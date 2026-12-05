@@ -12,6 +12,7 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.github.guidohu.clockshift.domain.GeoPoint
@@ -45,6 +46,16 @@ object LocationAccess {
 
     private fun granted(context: Context, permission: String) =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+/** Battery settings that decide whether Android reliably wakes the app for Wi-Fi and geofence events. */
+object BatteryAccess {
+    /**
+     * Battery usage set to "Unrestricted". Under the default "Optimized" setting many phones (Samsung,
+     * Xiaomi, OnePlus, …) delay these events or stop the app altogether, which also drops its registrations.
+     */
+    fun isUnrestricted(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 }
 
 /** Reads the name of the Wi-Fi network the phone is connected to. Android only reveals it with location access. */

@@ -177,6 +177,7 @@
     <string name="auto_permission_settings">App settings</string>
     <string name="auto_location_off">Location is turned off, so ClockShift can’t tell when you arrive or leave.</string>
     <string name="auto_location_turn_on">Turn on</string>
+    <string name="auto_battery_optimized">Battery saving can delay or skip automatic check-in while ClockShift is closed. For reliable check-ins, open the app settings, tap Battery and choose “Unrestricted”. ClockShift only wakes up briefly when your Wi‑Fi or location changes, so this barely affects battery life.</string>
     <string name="auto_behaviour_automatic">Automatically</string>
     <string name="auto_behaviour_ask">Ask me first</string>
     <string name="auto_behaviour_automatic_hint">Checks you in and out on its own and tells you, with an undo button.</string>
