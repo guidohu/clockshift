@@ -22,6 +22,7 @@ import com.github.guidohu.clockshift.domain.PresenceSignal
 import com.github.guidohu.clockshift.domain.fromLocalMinutes
 import com.github.guidohu.clockshift.domain.toLocalMinutes
 import com.github.guidohu.clockshift.notify.Notifications
+import com.github.guidohu.clockshift.notify.SmartReminderPlanner
 import com.github.guidohu.clockshift.pro.ProManager
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
@@ -43,6 +44,11 @@ import java.time.ZoneId
  *    Android does not report losing a network to a closed app.
  *  - Location: a geofence around the workplace reports entering and leaving it.
  *
+ * Neither report is guaranteed: battery saving can hold the app back or drop its registrations. So a
+ * periodic job ([AutoTrackRefreshWorker]) registers again every few hours, and in Wi-Fi mode the
+ * connection is also checked every 15 minutes around the usual start of a working day
+ * ([AutoTrackRules.nextMorningCheck]).
+ *
  * [AutoTrackRules] turns the signals into check-ins and check-outs; this class keeps the presence
  * state, registers with the system, and acts on the decisions. Nothing leaves the device.
  */
@@ -63,10 +69,10 @@ class AutoTracker(
     }
 
     /**
-     * Registers with the system for the configured mode and unregisters the other. Called on app start,
-     * when the settings or the Pro status change, after a reboot and when the app comes to the
-     * foreground (permissions or location services may have changed). Changing the configuration
-     * forgets where the user was.
+     * Registers with the system for the configured mode and unregisters the other, and re-arms the next
+     * check. Called on app start, when the settings or the Pro status change, after a reboot, when the app
+     * comes to the foreground (permissions or location services may have changed) and every few hours by
+     * [AutoTrackRefreshWorker]. Changing the configuration forgets where the user was.
      */
     suspend fun sync() = mutex.withLock {
         val config = activeConfig()
@@ -92,6 +98,15 @@ class AutoTracker(
             } else if (config?.mode?.name != previous) {
                 remove(KEY_REGISTERED_MODE)
             }
+        }
+        if (config != null) {
+            // An alarm lost to a force stop or a reboot comes back here.
+            val now = LocalDateTime.now()
+            scheduleCheck(nextCheckAt(AutoTrackRules.nextCheck(loadPresence(), config, now), config, now))
+            AutoTrackRefreshWorker.schedule(app)
+        } else {
+            // WorkManager is in use anyway (daily backup); cancelling work that doesn't exist is a no-op.
+            AutoTrackRefreshWorker.cancel(app)
         }
     }
 
@@ -129,8 +144,15 @@ class AutoTracker(
         val state = repository.state.first()
         val step = AutoTrackRules.step(loadPresence(), received, config, state.toAutoTrackDay(), now)
         savePresence(step.presence)
-        scheduleCheck(step.nextCheckAt)
         act(step.decision, config, now)
+        // After acting, so a check-in that just happened ends today's morning checks.
+        scheduleCheck(nextCheckAt(step.nextCheckAt, config, now))
+    }
+
+    /** The earlier of [presenceCheck] and the next morning check. */
+    private suspend fun nextCheckAt(presenceCheck: LocalDateTime?, config: AutoTrackSettings, now: LocalDateTime): LocalDateTime? {
+        val morning = AutoTrackRules.nextMorningCheck(config, repository.state.first().toAutoTrackDay(), now)
+        return listOfNotNull(presenceCheck, morning).minOrNull()
     }
 
     private suspend fun act(decision: AutoTrackDecision, config: AutoTrackSettings, now: LocalDateTime) {
@@ -261,6 +283,7 @@ private fun AppState.toAutoTrackDay(): AutoTrackDay = object : AutoTrackDay {
     override val active: Entry? = activeEntry
     override fun hasEntriesOn(date: LocalDate): Boolean = entriesOn(date).isNotEmpty()
     override fun isWorkingDay(date: LocalDate): Boolean = date !in daysOff && scheduleFor(date).targetMinutes > 0
+    override fun usualStartMinute(date: LocalDate): Int = SmartReminderPlanner.usualStartMinute(this@toAutoTrackDay, date)
 }
 
 private fun android.content.SharedPreferences.time(key: String): LocalDateTime? =

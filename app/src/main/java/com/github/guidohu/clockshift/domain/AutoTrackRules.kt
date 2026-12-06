@@ -49,6 +49,9 @@ interface AutoTrackDay {
     val active: Entry?
     fun hasEntriesOn(date: LocalDate): Boolean
     fun isWorkingDay(date: LocalDate): Boolean
+
+    /** When the user usually starts work on [date], in minutes since midnight. */
+    fun usualStartMinute(date: LocalDate): Int
 }
 
 /** New presence, what to do about it, and when to check again (null: no check needed). */
@@ -65,6 +68,22 @@ object AutoTrackRules {
     /** Presence not confirmed for this long is forgotten, e.g. when a departure was never reported. */
     val STALE_AFTER: Duration = Duration.ofHours(16)
 
+    /**
+     * Wi-Fi presence is confirmed every [WIFI_POLL] while at work, so presence from an earlier day that went
+     * unconfirmed this long means the checks stopped (e.g. the app was stopped) and the departure was missed.
+     */
+    val WIFI_STALE_AFTER: Duration = Duration.ofHours(4)
+
+    /**
+     * Morning check (Wi-Fi only): Android may not report connecting to the office Wi-Fi, e.g. when battery
+     * saving holds the app back. On working days with nothing logged yet, the connection is checked every
+     * [MORNING_CHECK_INTERVAL] from [MORNING_WINDOW_BEFORE] the usual start until [MORNING_WINDOW_AFTER] it.
+     */
+    val MORNING_CHECK_INTERVAL: Duration = Duration.ofMinutes(15)
+    val MORNING_WINDOW_BEFORE: Duration = Duration.ofHours(1)
+    val MORNING_WINDOW_AFTER: Duration = Duration.ofHours(3)
+    private const val MORNING_LOOKAHEAD_DAYS = 7L
+
     fun step(
         presence: Presence,
         signal: PresenceSignal,
@@ -72,7 +91,7 @@ object AutoTrackRules {
         day: AutoTrackDay,
         now: LocalDateTime,
     ): AutoTrackStep {
-        val current = presence.forgetIfStale(now)
+        val current = presence.forgetIfStale(settings, now)
         return when (signal) {
             is PresenceSignal.Arrived -> arrived(current, signal, settings, day, now)
             is PresenceSignal.Left -> left(current, signal.at, settings, now)
@@ -137,16 +156,42 @@ object AutoTrackRules {
         return AutoTrackStep(Presence(), decision, null)
     }
 
-    private fun nextCheck(presence: Presence, settings: AutoTrackSettings, now: LocalDateTime): LocalDateTime? {
+    /**
+     * The next morning check (see [MORNING_CHECK_INTERVAL]) after [now], or null when there is none within a
+     * week or the mode can't check on demand (a geofence only reports changes).
+     */
+    fun nextMorningCheck(settings: AutoTrackSettings, day: AutoTrackDay, now: LocalDateTime): LocalDateTime? {
+        if (settings.mode != AutoTrackMode.Wifi) return null
+        val today = now.toLocalDate()
+        for (offset in 0..MORNING_LOOKAHEAD_DAYS) {
+            val date = today.plusDays(offset)
+            if (!day.isWorkingDay(date) || day.hasEntriesOn(date)) continue
+            // Nothing to check in to while a session is running; once it ends the next sync plans again.
+            if (date == today && day.active != null) continue
+            val start = date.atStartOfDay().plusMinutes(day.usualStartMinute(date).toLong())
+            val from = start.minus(MORNING_WINDOW_BEFORE)
+            val until = start.plus(MORNING_WINDOW_AFTER)
+            if (now < from) return from
+            val next = now.plus(MORNING_CHECK_INTERVAL)
+            if (next <= until) return next
+        }
+        return null
+    }
+
+    /** When to check [presence] again (pending departure, Wi-Fi polling), or null when nothing is pending. */
+    fun nextCheck(presence: Presence, settings: AutoTrackSettings, now: LocalDateTime): LocalDateTime? {
         if (!presence.atWork) return null
         val confirm = presence.leftAt?.plusMinutes(settings.leaveDelayMinutes.toLong())
         val poll = if (settings.mode == AutoTrackMode.Wifi) now.plus(WIFI_POLL) else null
         return listOfNotNull(confirm, poll).minOrNull()
     }
 
-    private fun Presence.forgetIfStale(now: LocalDateTime): Presence {
+    private fun Presence.forgetIfStale(settings: AutoTrackSettings, now: LocalDateTime): Presence {
         val seen = lastSeen ?: since ?: return this
-        return if (Duration.between(seen, now) > STALE_AFTER) Presence() else this
+        val unseen = Duration.between(seen, now)
+        val stale = unseen > STALE_AFTER ||
+            (settings.mode == AutoTrackMode.Wifi && seen.toLocalDate() < now.toLocalDate() && unseen > WIFI_STALE_AFTER)
+        return if (stale) Presence() else this
     }
 
     private fun latest(a: LocalDateTime?, b: LocalDateTime): LocalDateTime = if (a == null || b > a) b else a
