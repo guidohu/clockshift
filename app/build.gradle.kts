@@ -29,8 +29,8 @@ android {
         applicationId = "com.github.guidohu.clockshift"
         minSdk = 26
         targetSdk = sdk
-        versionCode = 13
-        versionName = "1.11"
+        versionCode = 14
+        versionName = "1.12"
     }
 
     signingConfigs {
